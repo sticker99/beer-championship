@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
+import BeerPhoto from '@/components/BeerPhoto';
 
 interface IndividualScore {
   userName: string;
@@ -13,6 +14,7 @@ interface BeerResult {
   name: string;
   brewery: string;
   type: string;
+  photoUrl?: string;
   index: number;
   ratingCount: number;
   averageScore: number;
@@ -402,7 +404,19 @@ export default function ShowdownPage() {
         {revealed ? (
           <>
             <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
-              <div className={`rank-badge ${getRankClass(rank)}`}>{getRankEmoji(rank)}</div>
+              {beer.photoUrl ? (
+                // The medal sits on the photo, leaving more room for the name.
+                <BeerPhoto
+                  src={beer.photoUrl}
+                  alt={`Bottle of ${beer.name}`}
+                  variant="sticker"
+                  className={isTopCard ? '' : 'beer-photo--small'}
+                >
+                  <span className={`rank-badge rank-badge--corner ${getRankClass(rank)}`}>{getRankEmoji(rank)}</span>
+                </BeerPhoto>
+              ) : (
+                <div className={`rank-badge ${getRankClass(rank)}`}>{getRankEmoji(rank)}</div>
+              )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h3 style={{ 
                   fontSize: isTopCard ? '1.5rem' : '1.2rem', 
@@ -904,10 +918,13 @@ export default function ShowdownPage() {
           onClick={handleNextPhase}
         >
           <div className="animate-bounce-in" style={{ textAlign: 'center', maxWidth: '600px' }}>
-            <div style={{ fontSize: '5rem', marginBottom: '12px' }}>👑</div>
+            <div style={{ fontSize: podiumBeers[0].photoUrl ? '3rem' : '5rem', marginBottom: podiumBeers[0].photoUrl ? '0' : '12px' }}>👑</div>
             <div style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', marginBottom: '12px', fontFamily: 'var(--font-marker)' }}>
               The undisputed champion is...
             </div>
+            {podiumBeers[0].photoUrl && (
+              <BeerPhoto src={podiumBeers[0].photoUrl} alt={`Bottle of ${podiumBeers[0].name}`} variant="champion" />
+            )}
             <h1 className="title-display neon-text" style={{ fontSize: 'clamp(2.5rem, 10vw, 5rem)', marginBottom: '12px', lineHeight: 1.1 }}>
               {podiumBeers[0].name}
             </h1>

@@ -1,23 +1,17 @@
 'use client';
 
-import { useEffect, useState, useRef, Suspense } from 'react';
+import { useCallback, useEffect, useState, useRef, Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import BeerPhoto from '@/components/BeerPhoto';
 import { loadDraft, saveDraft, clearDraft } from '@/lib/useTastingDraft';
+import { activeBeers, DEFAULT_RATING, type Beer, type Rating, type Ratings, type SessionData } from '@/lib/beers';
 
-interface Beer {
-  name: string;
-  brewery: string;
-  type: string;
-}
-
-interface Session {
-  id: string;
-  name: string;
-  beers: Beer[];
-}
-
-type Ratings = Record<number, { aroma: number; appearance: number; taste: number; overall: number }>;
 type TastingView = 'rating' | 'confirmation';
+
+const LINEUP_REFRESH_MS = 20_000;
+
+const pickRatings = (ratings: Ratings, ids: string[]): Ratings =>
+  Object.fromEntries(ids.filter(id => ratings[id]).map(id => [id, ratings[id]]));
 
 const RatingSlider = ({
   label, emoji, field, value, onChange,
@@ -54,9 +48,12 @@ function TastingPageInner() {
   const userName = searchParams.get('name') || 'Anonymous Taster';
   const sessionId = nextParams.sessionId as string;
 
-  const [session, setSession] = useState<Session | null>(null);
-  const [currentBeerIndex, setCurrentBeerIndex] = useState(0);
+  const [session, setSession] = useState<SessionData | null>(null);
+  const [currentBeerId, setCurrentBeerId] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Ratings>({});
+  // Beers scored on this device since the last successful submit.
+  const [unsavedIds, setUnsavedIds] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [error, setError] = useState(false);
@@ -64,70 +61,120 @@ function TastingPageInner() {
   const [view, setView] = useState<TastingView>('rating');
   const [showDrawer, setShowDrawer] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
-  const hydratedRef = useRef(false);
+  const [lineupChanged, setLineupChanged] = useState(false);
+  const lineupRef = useRef<Beer[] | null>(null);
 
-  useEffect(() => {
-    fetch(`/api/session/${sessionId}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.error) setError(true);
-        else setSession(data);
-      });
+  // The host can change the lineup at any time, so this runs repeatedly. A
+  // failed refresh is ignored; the next one tries again.
+  const refreshSession = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/session/${sessionId}`, { cache: 'no-store' });
+      if (res.status === 404) {
+        setError(true);
+        return;
+      }
+      if (!res.ok) return;
+      const data: SessionData = await res.json();
+      const next = activeBeers(data.beers);
+      const previous = lineupRef.current;
+      lineupRef.current = next;
+
+      if (previous && JSON.stringify(previous) !== JSON.stringify(next)) {
+        setLineupChanged(true);
+        // If the beer on screen was removed, move to whatever took its place.
+        setCurrentBeerId(id => {
+          if (!id || next.some(beer => beer.id === id)) return id;
+          const oldIndex = Math.max(0, previous.findIndex(beer => beer.id === id));
+          return next[Math.min(oldIndex, next.length - 1)]?.id ?? null;
+        });
+      }
+      setSession(data);
+    } catch {
+      // offline for a moment
+    }
   }, [sessionId]);
 
-  // Restore any in-progress draft for this session+user, once, before autosave kicks in.
   useEffect(() => {
-    if (hydratedRef.current) return;
-    hydratedRef.current = true;
-    const draft = loadDraft(sessionId, userName);
-    if (draft) {
-      setRatings(draft.ratings);
-      setCurrentBeerIndex(draft.currentBeerIndex);
-      setView(draft.view);
-    }
-  }, [sessionId, userName]);
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') refreshSession();
+    };
+    const first = setTimeout(refreshSession, 0);
+    const timer = setInterval(refreshIfVisible, LINEUP_REFRESH_MS);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [refreshSession]);
 
-  // A restored beer index could be out of range if the beer list changed since the draft was saved.
+  // Load already-submitted scores, with any unsaved draft on this device on top.
   useEffect(() => {
-    if (session && currentBeerIndex > session.beers.length - 1) {
-      setCurrentBeerIndex(Math.max(0, session.beers.length - 1));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
+    let cancelled = false;
+    const load = async () => {
+      const draft = loadDraft(sessionId, userName);
+      let submitted: Ratings | null = null;
+      try {
+        const query = new URLSearchParams({ sessionId, userName });
+        const res = await fetch(`/api/rating?${query}`, { cache: 'no-store' });
+        if (res.ok) submitted = (await res.json()).ratings;
+      } catch {
+        // Carry on with the draft. Submitting only sends changed scores and the
+        // server merges them, so saved scores are not overwritten.
+      }
+      if (cancelled) return;
+
+      const unsaved = draft?.ratings ?? {};
+      setRatings({ ...submitted, ...unsaved });
+      setUnsavedIds(Object.keys(unsaved));
+      if (draft) {
+        setCurrentBeerId(draft.currentBeerId);
+        setView(draft.view);
+      }
+      if (submitted && Object.keys(unsaved).length === 0) setIsFinished(true);
+      setLoaded(true);
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [sessionId, userName]);
 
   // Autosave the draft (debounced) so a closed tab doesn't lose progress.
   useEffect(() => {
-    if (!hydratedRef.current) return;
+    if (!loaded || isFinished) return;
     const t = setTimeout(() => {
-      saveDraft(sessionId, userName, { ratings, currentBeerIndex, view });
+      saveDraft(sessionId, userName, { ratings: pickRatings(ratings, unsavedIds), currentBeerId, view });
       setDraftSavedAt(Date.now());
     }, 250);
     return () => clearTimeout(t);
-  }, [ratings, currentBeerIndex, view, sessionId, userName]);
+  }, [loaded, isFinished, ratings, unsavedIds, currentBeerId, view, sessionId, userName]);
 
-  const handleRatingChange = (category: string, value: number) => {
-    const defaults = { aroma: 3, appearance: 3, taste: 3, overall: 3 };
-    setRatings(prev => ({
-      ...prev,
-      [currentBeerIndex]: { ...defaults, ...prev[currentBeerIndex], [category]: value },
-    }));
+  const rateBeer = (beerId: string, change: Partial<Rating>) => {
+    setRatings(prev => ({ ...prev, [beerId]: { ...DEFAULT_RATING, ...prev[beerId], ...change } }));
+    setUnsavedIds(prev => (prev.includes(beerId) ? prev : [...prev, beerId]));
   };
 
   const submitAllRatings = async () => {
     setIsSubmitting(true);
     setSubmitError(false);
     try {
-      const res = await fetch('/api/rating/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, userName, ratings }),
-      });
-      if (res.ok) {
-        clearDraft(sessionId, userName);
-        setIsFinished(true);
-      } else {
-        setSubmitError(true);
+      const changed = pickRatings(ratings, unsavedIds);
+      if (Object.keys(changed).length > 0) {
+        const res = await fetch('/api/rating/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, userName, ratings: changed }),
+        });
+        if (!res.ok) {
+          setSubmitError(true);
+          setIsSubmitting(false);
+          return;
+        }
       }
+      clearDraft(sessionId, userName);
+      setUnsavedIds([]);
+      setIsFinished(true);
     } catch {
       setSubmitError(true);
     }
@@ -135,29 +182,19 @@ function TastingPageInner() {
   };
 
   const goToReview = () => {
+    refreshSession();
     setView('confirmation');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const goBackToRating = (index?: number) => {
+  const showBeer = (beerId: string) => {
+    setCurrentBeerId(beerId);
+    setShowDrawer(false);
     setView('rating');
-    if (index !== undefined) setCurrentBeerIndex(index);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const nextBeer = () => {
-    if (!session) return;
-    if (currentBeerIndex < session.beers.length - 1) {
-      setCurrentBeerIndex(prev => prev + 1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      goToReview();
-    }
-  };
-
-  const jumpToBeer = (index: number) => {
-    setCurrentBeerIndex(index);
-    setShowDrawer(false);
+  const backToRating = () => {
     setView('rating');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -174,12 +211,18 @@ function TastingPageInner() {
     </main>
   );
 
-  if (!session) return (
+  if (!session || !loaded) return (
     <main className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', textAlign: 'center' }}>
       <div style={{ fontSize: '4rem' }} className="animate-float">🍺</div>
       <h2 className="title-marker" style={{ marginTop: '16px', color: 'var(--amber-light)' }}>Pouring your tasting...</h2>
     </main>
   );
+
+  const beers = activeBeers(session.beers);
+  const totalBeers = beers.length;
+  const unratedBeers = beers.filter(beer => !ratings[beer.id]);
+  const ratedCount = totalBeers - unratedBeers.length;
+  const currentBeerIndex = Math.max(0, beers.findIndex(beer => beer.id === currentBeerId));
 
   if (isFinished) return (
     <main className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
@@ -187,20 +230,39 @@ function TastingPageInner() {
         <div style={{ fontSize: '4rem', marginBottom: '16px' }}>🎉🍻🎉</div>
         <h1 className="title-display" style={{ fontSize: '2.5rem', marginBottom: '12px' }}>Tasting Complete!</h1>
         <p className="title-marker" style={{ color: 'var(--neon-green)', marginBottom: '24px' }}>Nice work, {userName}! 🙌</p>
-        <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>Your ratings have been locked in. Sit tight for the showdown!</p>
-        <button onClick={() => router.push(`/showdown/${sessionId}`)} className="btn btn-primary">🏆 Go to Showdown</button>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>
+          {unratedBeers.length === 0
+            ? 'Your ratings have been locked in. Sit tight for the showdown!'
+            : `Your scores are saved. ${unratedBeers.length} ${unratedBeers.length === 1 ? 'beer is' : 'beers are'} not rated yet.`}
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+          {unratedBeers.length > 0 && (
+            <button onClick={() => { setIsFinished(false); showBeer(unratedBeers[0].id); }} className="btn btn-primary">
+              🍺 Rate {unratedBeers.length} remaining
+            </button>
+          )}
+          <button onClick={() => router.push(`/showdown/${sessionId}`)} className={unratedBeers.length > 0 ? 'btn btn-secondary' : 'btn btn-primary'}>🏆 Go to Showdown</button>
+          <button onClick={() => { setIsFinished(false); setView('confirmation'); }} className="btn btn-secondary">✏️ Edit my scores</button>
+        </div>
       </div>
     </main>
   );
-
-  const totalBeers = session.beers.length;
-  const ratedCount = Object.keys(ratings).length;
 
   const ratingEmoji = (val: number) => {
     if (val <= 1.5) return '😬'; if (val <= 2.5) return '😐';
     if (val <= 3.5) return '🙂'; if (val <= 4.5) return '😍';
     return '🤩';
   };
+
+  const lineupNotice = lineupChanged && (
+    <button
+      type="button"
+      onClick={() => setLineupChanged(false)}
+      className="lineup-notice"
+    >
+      🔄 The host updated the beer lineup. Tap to dismiss.
+    </button>
+  );
 
   // ── Confirmation screen ─────────────────────────────────────────────────
 
@@ -215,20 +277,54 @@ function TastingPageInner() {
           </p>
         </div>
 
+        {lineupNotice}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '28px' }}>
-          {session.beers.map((beer, index) => {
-            const r = ratings[index] || { aroma: 3, appearance: 3, taste: 3, overall: 3 };
+          {beers.map((beer) => {
+            if (!ratings[beer.id]) return (
+              <div
+                key={beer.id}
+                className="glass-panel taster-card"
+                style={{ padding: '14px 18px', cursor: 'pointer', border: '1px dashed rgba(245, 158, 11, 0.4)' }}
+                onClick={() => showBeer(beer.id)}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt={beer.name} variant="thumb" />}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: '1rem', letterSpacing: '1px' }}>{beer.name}</div>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '4px 0 10px' }}>
+                  ⚠️ Not rated. Tap to rate it.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.85rem', padding: '8px 14px' }}
+                  onClick={(e) => { e.stopPropagation(); rateBeer(beer.id, DEFAULT_RATING); }}
+                >
+                  ✓ These 3s are my score
+                </button>
+                </div>
+                </div>
+              </div>
+            );
+            const r = ratings[beer.id];
             const total = r.aroma + r.appearance + r.taste + r.overall;
             const avgVal = total / 4;
             return (
               <div
-                key={index}
+                key={beer.id}
                 className="glass-panel taster-card"
                 style={{ padding: '14px 18px', cursor: 'pointer' }}
-                onClick={() => goBackToRating(index)}
+                onClick={() => showBeer(beer.id)}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ fontSize: '1.6rem', flexShrink: 0 }}>{ratingEmoji(avgVal)}</div>
+                  {beer.photoUrl ? (
+                    <BeerPhoto src={beer.photoUrl} alt={beer.name} variant="thumb">
+                      <span className="beer-photo__badge" aria-hidden="true">{ratingEmoji(avgVal)}</span>
+                    </BeerPhoto>
+                  ) : (
+                    <div style={{ fontSize: '1.6rem', flexShrink: 0 }}>{ratingEmoji(avgVal)}</div>
+                  )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontFamily: 'var(--font-display)', fontSize: '1rem', letterSpacing: '1px', marginBottom: '6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {beer.name}
@@ -275,19 +371,25 @@ function TastingPageInner() {
           </div>
         )}
 
+        {unratedBeers.length > 0 && (
+          <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '12px' }}>
+            {`⚠️ ${unratedBeers.length} of ${totalBeers} beers ${unratedBeers.length === 1 ? 'is' : 'are'} not rated and won’t count in your scores.`}
+          </p>
+        )}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <button
             className="btn btn-primary"
             style={{ fontSize: '1.2rem', padding: '18px' }}
             onClick={submitAllRatings}
-            disabled={isSubmitting}
+            disabled={isSubmitting || ratedCount === 0}
           >
             {isSubmitting ? '🔄 Submitting...' : submitError ? '🔄 Retry Lock It In!' : '🔒 Lock It In!'}
           </button>
           <button
             className="btn btn-secondary"
             style={{ fontSize: '1rem', padding: '14px' }}
-            onClick={() => goBackToRating()}
+            onClick={backToRating}
           >
             ← Back to Rating
           </button>
@@ -298,8 +400,14 @@ function TastingPageInner() {
 
   // ── Main rating screen ──────────────────────────────────────────────────
 
-  const currentBeer = session.beers[currentBeerIndex];
-  const currentRating = ratings[currentBeerIndex] || { aroma: 3, appearance: 3, taste: 3, overall: 3 };
+  const currentBeer = beers[currentBeerIndex];
+  const isCurrentRated = Boolean(ratings[currentBeer.id]);
+  const currentRating = ratings[currentBeer.id] ?? DEFAULT_RATING;
+  const handleRatingChange = (category: string, value: number) => rateBeer(currentBeer.id, { [category]: value });
+  const nextBeer = () => {
+    if (currentBeerIndex < totalBeers - 1) showBeer(beers[currentBeerIndex + 1].id);
+    else goToReview();
+  };
   const progressPercent = ((currentBeerIndex + 1) / totalBeers) * 100;
 
   return (
@@ -321,13 +429,14 @@ function TastingPageInner() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {session.beers.map((beer, index) => {
-              const isRated = ratings[index] !== undefined;
+            {beers.map((beer, index) => {
+              const rating = ratings[beer.id];
+              const isRated = rating !== undefined;
               const isCurrent = index === currentBeerIndex && view === 'rating';
               return (
                 <button
-                  key={index}
-                  onClick={() => jumpToBeer(index)}
+                  key={beer.id}
+                  onClick={() => showBeer(beer.id)}
                   style={{
                     display: 'flex', alignItems: 'center', gap: '12px',
                     width: '100%', padding: '12px 14px', textAlign: 'left',
@@ -348,6 +457,8 @@ function TastingPageInner() {
                     {isRated ? '✓' : index + 1}
                   </div>
 
+                  {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt="" variant="thumb" className="beer-photo--small" />}
+
                   {/* Beer info */}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{
@@ -363,9 +474,9 @@ function TastingPageInner() {
                   </div>
 
                   {/* Rating summary emoji */}
-                  {isRated && ratings[index] && (
+                  {rating && (
                     <div style={{ fontSize: '1.1rem', flexShrink: 0 }}>
-                      {ratingEmoji((ratings[index].aroma + ratings[index].appearance + ratings[index].taste + ratings[index].overall) / 4)}
+                      {ratingEmoji((rating.aroma + rating.appearance + rating.taste + rating.overall) / 4)}
                     </div>
                   )}
                 </button>
@@ -412,6 +523,8 @@ function TastingPageInner() {
           </button>
         </div>
 
+        {lineupNotice}
+
         {/* Progress bar */}
         <div style={{ marginBottom: '24px' }} className="animate-fade-in">
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
@@ -433,16 +546,22 @@ function TastingPageInner() {
         </div>
 
         {/* Beer card */}
-        <div className="glass-panel animate-fade-in" key={`beer-${currentBeerIndex}`}>
-          <div style={{
-            background: 'rgba(0,0,0,0.3)', padding: '24px', borderRadius: '16px',
-            marginBottom: '28px', textAlign: 'center', border: '1px solid rgba(245, 158, 11, 0.15)',
-          }}>
-            <div style={{ fontSize: '3rem', marginBottom: '8px' }}>🍺</div>
-            <h3 className="title-display" style={{ fontSize: '1.8rem', marginBottom: '8px' }}>{currentBeer.name}</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem' }}>
-              {currentBeer.brewery}{currentBeer.type ? ` • ${currentBeer.type}` : ''}
-            </p>
+        <div className="glass-panel animate-fade-in" key={`beer-${currentBeer.id}`}>
+          <div className="beer-stage">
+            {currentBeer.photoUrl ? (
+              <BeerPhoto src={currentBeer.photoUrl} alt={`Bottle of ${currentBeer.name}`} variant="hero">
+                <span className="beer-photo__tag">Beer #{currentBeerIndex + 1}</span>
+              </BeerPhoto>
+            ) : (
+              <div style={{ fontSize: '3rem' }}>🍺</div>
+            )}
+            <h3 className="title-display beer-stage__name">{currentBeer.name}</h3>
+            {(currentBeer.brewery || currentBeer.type) && (
+              <div className="beer-chips">
+                {currentBeer.brewery && <span className="beer-chip">🏭 {currentBeer.brewery}</span>}
+                {currentBeer.type && <span className="beer-chip beer-chip--style">{currentBeer.type}</span>}
+              </div>
+            )}
           </div>
 
           <RatingSlider label="Aroma" emoji="👃" field="aroma" value={currentRating.aroma} onChange={handleRatingChange} />
@@ -450,9 +569,25 @@ function TastingPageInner() {
           <RatingSlider label="Taste" emoji="👅" field="taste" value={currentRating.taste} onChange={handleRatingChange} />
           <RatingSlider label="Overall Vibes" emoji="🤙" field="overall" value={currentRating.overall} onChange={handleRatingChange} />
 
+          {!isCurrentRated && (
+            <div style={{ textAlign: 'center' }}>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '10px' }}>
+                Not rated yet. Move a slider, or keep the scores shown.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.9rem', padding: '10px 16px' }}
+                onClick={() => rateBeer(currentBeer.id, DEFAULT_RATING)}
+              >
+                ✓ These 3s are my score
+              </button>
+            </div>
+          )}
+
           <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
             {currentBeerIndex > 0 && (
-              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => { setCurrentBeerIndex(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => showBeer(beers[currentBeerIndex - 1].id)}>
                 ← Back
               </button>
             )}

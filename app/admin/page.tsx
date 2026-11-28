@@ -2,256 +2,16 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-
-interface BeerInput {
-  id: string;
-  name: string;
-  brewery: string;
-  type: string;
-}
-
-function SortableBeerCard({
-  beer,
-  index,
-  beerEmoji,
-  beersLength,
-  updateBeer,
-  removeBeer,
-  moveBeer,
-}: {
-  beer: BeerInput;
-  index: number;
-  beerEmoji: string;
-  beersLength: number;
-  updateBeer: (index: number, field: keyof Omit<BeerInput, 'id'>, value: string) => void;
-  removeBeer: (index: number) => void;
-  moveBeer: (index: number, direction: 'up' | 'down') => void;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: beer.id });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-    zIndex: isDragging ? 100 : 'auto' as const,
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className="animate-fade-in"
-    >
-      <div
-        style={{
-          display: 'flex',
-          gap: '12px',
-          alignItems: 'stretch',
-          background: isDragging ? 'rgba(245, 158, 11, 0.15)' : 'rgba(0,0,0,0.3)',
-          padding: '20px',
-          borderRadius: '16px',
-          border: isDragging
-            ? '2px solid var(--amber)'
-            : '1px solid rgba(245, 158, 11, 0.1)',
-          animationDelay: `${index * 0.05}s`,
-          transition: 'background 0.2s, border-color 0.2s',
-        }}
-      >
-        {/* Drag handle + reorder buttons */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '4px',
-            flexShrink: 0,
-            minWidth: '44px',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => moveBeer(index, 'up')}
-            disabled={index === 0}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: index === 0 ? 'rgba(254,243,199,0.15)' : 'var(--amber-light)',
-              fontSize: '0.9rem',
-              cursor: index === 0 ? 'default' : 'pointer',
-              padding: '2px 6px',
-              borderRadius: '6px',
-              transition: 'all 0.2s',
-            }}
-          >
-            ▲
-          </button>
-          <div
-            {...attributes}
-            {...listeners}
-            style={{
-              cursor: 'grab',
-              touchAction: 'none',
-              fontSize: '1.6rem',
-              padding: '4px',
-              color: 'rgba(254,243,199,0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="Drag to reorder"
-          >
-            {beerEmoji}
-          </div>
-          <button
-            type="button"
-            onClick={() => moveBeer(index, 'down')}
-            disabled={index === beersLength - 1}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: index === beersLength - 1 ? 'rgba(254,243,199,0.15)' : 'var(--amber-light)',
-              fontSize: '0.9rem',
-              cursor: index === beersLength - 1 ? 'default' : 'pointer',
-              padding: '2px 6px',
-              borderRadius: '6px',
-              transition: 'all 0.2s',
-            }}
-          >
-            ▼
-          </button>
-        </div>
-
-        {/* Beer info inputs */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <input
-            className="input-field"
-            placeholder={`Beer #${index + 1} Name`}
-            value={beer.name}
-            onChange={(e) => updateBeer(index, 'name', e.target.value)}
-            required
-            style={{ fontWeight: 700 }}
-          />
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <input
-              className="input-field"
-              placeholder="Brewery"
-              value={beer.brewery}
-              onChange={(e) => updateBeer(index, 'brewery', e.target.value)}
-              style={{ flex: 1 }}
-            />
-            <input
-              className="input-field"
-              placeholder="Style (e.g. IPA)"
-              value={beer.type}
-              onChange={(e) => updateBeer(index, 'type', e.target.value)}
-              style={{ flex: 1 }}
-            />
-          </div>
-        </div>
-
-        {/* Remove button */}
-        {beersLength > 1 && (
-          <button
-            type="button"
-            onClick={() => removeBeer(index)}
-            className="btn"
-            style={{
-              background: 'rgba(239, 68, 68, 0.2)',
-              color: '#fca5a5',
-              padding: '12px',
-              borderRadius: '12px',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              fontSize: '1.2rem',
-              alignSelf: 'center',
-            }}
-          >
-            ✕
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-let nextId = 1;
-function generateId() {
-  return `beer-${Date.now()}-${nextId++}`;
-}
+import BeerLineupEditor, { emptyBeer, type BeerInput } from '@/components/BeerLineupEditor';
+import { saveHostKey } from '@/lib/hostKey';
+import { uploadPendingPhotos } from '@/lib/uploadPhotos';
 
 export default function AdminPage() {
   const router = useRouter();
   const [sessionName, setSessionName] = useState('');
-  const [beers, setBeers] = useState<BeerInput[]>([
-    { id: generateId(), name: '', brewery: '', type: '' },
-  ]);
+  const [beers, setBeers] = useState<BeerInput[]>(() => [emptyBeer()]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 8 },
-    }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 200, tolerance: 5 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
-
-  const addBeer = () => {
-    setBeers([{ id: generateId(), name: '', brewery: '', type: '' }, ...beers]);
-  };
-
-  const updateBeer = (index: number, field: keyof Omit<BeerInput, 'id'>, value: string) => {
-    const newBeers = [...beers];
-    newBeers[index] = { ...newBeers[index], [field]: value };
-    setBeers(newBeers);
-  };
-
-  const removeBeer = (index: number) => {
-    setBeers(beers.filter((_, i) => i !== index));
-  };
-
-  const moveBeer = (index: number, direction: 'up' | 'down') => {
-    const newIndex = direction === 'up' ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= beers.length) return;
-    setBeers(arrayMove(beers, index, newIndex));
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (over && active.id !== over.id) {
-      const oldIndex = beers.findIndex((b) => b.id === active.id);
-      const newIndex = beers.findIndex((b) => b.id === over.id);
-      setBeers(arrayMove(beers, oldIndex, newIndex));
-    }
-  };
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -259,24 +19,26 @@ export default function AdminPage() {
       return alert("Don't forget to name all your beers! 🍺");
     setIsSubmitting(true);
     try {
-      // Strip the `id` field before sending — it's only for DnD
-      const beersPayload = beers.map(({ name, brewery, type }) => ({ name, brewery, type }));
+      const uploaded = await uploadPendingPhotos(beers, (beerId, photoUrl) =>
+        setBeers(list => list.map(b => (b.id === beerId ? { ...b, photoUrl, pendingPhoto: undefined } : b)))
+      );
       const res = await fetch('/api/session/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: sessionName, beers: beersPayload }),
+        body: JSON.stringify({ name: sessionName, beers: uploaded }),
       });
       const data = await res.json();
       if (data.sessionId) {
+        saveHostKey(data.sessionId, data.hostKey);
         router.push(`/admin/success?code=${data.sessionId}`);
+      } else {
+        alert(data.error || 'Something went wrong! Try again. 😢');
       }
-    } catch {
-      alert('Something went wrong! Try again. 😢');
+    } catch (error) {
+      alert(`${error instanceof Error ? error.message : 'Something went wrong'}. Your lineup is still here, so try again. 😢`);
     }
     setIsSubmitting(false);
   };
-
-  const beerEmojis = ['🍺', '🍻', '🥂', '🍷', '🥃', '🍾', '🫗', '🍹'];
 
   return (
     <main
@@ -314,67 +76,13 @@ export default function AdminPage() {
           />
         </div>
 
-        <div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '20px',
-            }}
-          >
-            <h2 className="title-marker" style={{ fontSize: '1.5rem' }}>
-              🍺 The Lineup
-            </h2>
-            <button
-              type="button"
-              onClick={addBeer}
-              className="btn btn-secondary"
-              style={{ padding: '10px 20px', fontSize: '0.95rem' }}
-            >
-              + Add Beer
-            </button>
-          </div>
-
-          <p style={{
-            color: 'var(--text-secondary)',
-            fontSize: '0.85rem',
-            marginBottom: '14px',
-            textAlign: 'center',
-            opacity: 0.7,
-          }}>
-            ↕️ Drag the beer emoji or use ▲▼ to reorder
-          </p>
-
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext items={beers.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {beers.map((beer, index) => (
-                  <SortableBeerCard
-                    key={beer.id}
-                    beer={beer}
-                    index={index}
-                    beerEmoji={beerEmojis[index % beerEmojis.length]}
-                    beersLength={beers.length}
-                    updateBeer={updateBeer}
-                    removeBeer={removeBeer}
-                    moveBeer={moveBeer}
-                  />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-        </div>
+        <BeerLineupEditor beers={beers} onChange={setBeers} addPosition="start" onBusyChange={setIsProcessingPhotos} />
 
         <button
           type="submit"
           className="btn btn-primary animate-pulse"
           style={{ width: '100%', marginTop: '8px', fontSize: '1.3rem', padding: '18px' }}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isProcessingPhotos}
         >
           {isSubmitting ? '🔄 Creating...' : '🚀 Launch Tasting Session!'}
         </button>

@@ -20,6 +20,21 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Setup for beer photos and label reading
+
+Requires Node 22 or later (check the Node version in the Vercel project settings).
+
+| What | Vercel | Local development |
+|---|---|---|
+| Scores and sessions | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Same, or leave unset to use an in-memory store |
+| Photos | Create a **public** Blob store and connect it to the project | `vercel env pull`, or leave unset to keep photos in memory |
+| Label reading | Uses the project's OIDC token; the team needs AI Gateway credit | `AI_GATEWAY_API_KEY` in `.env.local` |
+
+Optional: `LABEL_MODEL` (default `google/gemini-3.8-flash`) and `LABEL_FALLBACK_MODEL`
+(default `anthropic/claude-haiku-5.5`, used if the first model fails; set it empty to turn
+the backup off). To compare models on your own photos, see the top of
+`scripts/compare-label-models.mjs`. Set a spend budget in AI Gateway.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

@@ -1,11 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-
-interface BeerInput {
-  name: string;
-  brewery: string;
-  type: string;
-}
+import { activeBeers, normalizeBeers, type Beer, type SessionData } from '@/lib/beers';
 
 interface Rating {
   aroma: number;
@@ -16,16 +11,8 @@ interface Rating {
 
 interface UserRatingData {
   userName: string;
-  ratings: Record<number, Rating>;
+  ratings: Record<string, Rating>;
   submittedAt: number;
-}
-
-interface SessionData {
-  id: string;
-  name: string;
-  beers: BeerInput[];
-  createdAt: number;
-  status: string;
 }
 
 // Safely extract rating fields, defaulting missing values to 3 (the slider default)
@@ -116,8 +103,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     ) as (UserRatingData | null)[];
 
     // 4. Aggregate per-beer
-    const beers = sessionData.beers;
-    const aggregated = beers.map((beer: BeerInput, index: number) => {
+    // Removed beers keep their saved scores but are left out of the results.
+    // `index` is the beer's position in this list, used only for display.
+    const beers = activeBeers(normalizeBeers(sessionData.beers));
+    const aggregated = beers.map((beer: Beer, index: number) => {
       let totalScore = 0;
       let count = 0;
       const categories = { aroma: 0, appearance: 0, taste: 0, overall: 0 };
@@ -127,7 +116,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       
       allRatings.forEach((userRatingData) => {
         if (!userRatingData || !userRatingData.ratings) return;
-        const rawRating = userRatingData.ratings[index];
+        const rawRating = userRatingData.ratings[beer.id];
         if (rawRating) {
           const rating = safeRating(rawRating as unknown as Record<string, unknown>);
           const userTotal = rating.aroma + rating.appearance + rating.taste + rating.overall;
@@ -204,8 +193,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         const categoryTotals = { aroma: 0, appearance: 0, taste: 0, overall: 0 };
         let ratedCount = 0;
 
-        beers.forEach((beer: BeerInput, index: number) => {
-          const rawRating = userRatingData.ratings[index];
+        beers.forEach((beer: Beer, index: number) => {
+          const rawRating = userRatingData.ratings[beer.id];
           if (rawRating) {
             const rating = safeRating(rawRating as unknown as Record<string, unknown>);
             const total = rating.aroma + rating.appearance + rating.taste + rating.overall;
@@ -398,7 +387,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
     
     return NextResponse.json({
-      session: sessionData,
+      session: { ...sessionData, beers },
       participantsCount: participants.length,
       participants,
       results: aggregated,

@@ -782,3 +782,284 @@ input[type="range"]::-moz-range-thumb {
 .drawer-sheet-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(245, 158, 11, 0.55);
 }
+
+/* ===== LINEUP CHANGE NOTICE ===== */
+.lineup-notice {
+  display: block;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  color: var(--neon-blue);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* ===== BEER PHOTOS ===== */
+.beer-photo {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* The shared cream "snapshot" frame. */
+.beer-photo__frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a0e00;
+  border: 3px solid var(--foam);
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 24px rgba(245, 158, 11, 0.18);
+}
+
+.beer-photo__img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.beer-photo--hero .beer-photo__img,
+.beer-photo--champion .beer-photo__img {
+  object-fit: contain;
+}
+
+.beer-photo__backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(18px) brightness(0.55) saturate(1.3);
+  transform: scale(1.2);
+}
+
+.beer-photo__fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 1.8rem;
+}
+
+.beer-photo--hero { width: 100%; height: min(360px, 46vh); }
+.beer-photo--editor { height: 240px; }
+.beer-photo--thumb { width: 56px; height: 72px; }
+.beer-photo--thumb .beer-photo__frame { border-width: 2px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
+.beer-photo--thumb.beer-photo--small { width: 40px; height: 52px; }
+.beer-photo--thumb.beer-photo--small .beer-photo__frame { border-radius: 9px; }
+
+.beer-photo--sticker { width: 72px; height: 94px; margin: 0 4px 6px 0; transform: rotate(-4deg); }
+.beer-photo--sticker.beer-photo--small { width: 54px; height: 70px; }
+.beer-photo--sticker .beer-photo__frame { border-radius: 10px; }
+
+.beer-photo--champion {
+  width: min(200px, 52vw);
+  height: min(250px, 28vh);
+  margin: 0 auto 16px;
+  transform: rotate(-3deg);
+}
+.beer-photo--champion .beer-photo__frame {
+  border-width: 6px;
+  box-shadow: 0 0 50px rgba(251, 191, 36, 0.55), 0 14px 34px rgba(0, 0, 0, 0.6);
+}
+
+/* Overlays */
+.beer-photo__tag {
+  position: absolute;
+  top: -10px;
+  left: -6px;
+  padding: 5px 14px;
+  background: linear-gradient(135deg, var(--amber-light), var(--amber));
+  border-radius: 999px;
+  color: #451a03;
+  font-family: var(--font-marker);
+  font-size: 0.85rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  transform: rotate(-6deg);
+}
+
+.beer-photo__badge {
+  position: absolute;
+  right: -8px;
+  bottom: -6px;
+  font-size: 1.35rem;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
+}
+
+.rank-badge.rank-badge--corner {
+  position: absolute;
+  right: -10px;
+  bottom: -8px;
+  width: 34px;
+  height: 34px;
+  font-size: 1.05rem;
+}
+
+.beer-photo__actions {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Tasting card */
+.beer-stage {
+  margin-bottom: 28px;
+  text-align: center;
+}
+.beer-stage__name {
+  margin-top: 16px;
+  font-size: 1.9rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.beer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.beer-chip {
+  padding: 5px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  color: var(--foam);
+  font-size: 0.85rem;
+}
+.beer-chip--style {
+  background: rgba(244, 114, 182, 0.12);
+  border-color: rgba(244, 114, 182, 0.35);
+  color: var(--neon-pink);
+}
+
+/* ===== HOST LINEUP EDITOR ===== */
+.photo-toolbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.photo-tile {
+  padding: 16px 8px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 2px dashed rgba(245, 158, 11, 0.4);
+  border-radius: 16px;
+  color: var(--amber-light);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.photo-tile:hover { background: rgba(245, 158, 11, 0.16); }
+
+.lineup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(245, 158, 11, 0.12);
+  border-radius: 20px;
+}
+.lineup-card--dragging {
+  background: rgba(245, 158, 11, 0.15);
+  border: 2px solid var(--amber);
+}
+.lineup-card__bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lineup-card__handle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.4rem;
+  cursor: grab;
+  touch-action: none;
+}
+.lineup-card__number {
+  color: var(--amber-light);
+  font-family: var(--font-marker);
+  font-size: 1rem;
+}
+.lineup-card__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: #fca5a5;
+  font-size: 0.85rem;
+}
+.lineup-card__details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.lineup-card__details .input-field { min-width: 0; }
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 10px;
+  color: var(--amber-light);
+  cursor: pointer;
+}
+.icon-button:disabled { opacity: 0.25; cursor: default; }
+.icon-button--danger {
+  margin-left: 4px;
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+}
+
+.photo-empty {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px 8px;
+  border: 1px dashed rgba(245, 158, 11, 0.25);
+  border-radius: 14px;
+}
+
+.label-status {
+  align-self: center;
+  padding: 5px 12px;
+  background: rgba(245, 158, 11, 0.1);
+  border-radius: 999px;
+  color: var(--amber-light);
+  font-size: 0.8rem;
+  text-align: center;
+}
+.label-status--filled { background: rgba(74, 222, 128, 0.12); color: var(--neon-green); }
+
+.photo-button {
+  padding: 7px 13px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 999px;
+  color: var(--amber-light);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.photo-button--overlay {
+  background: rgba(20, 10, 0, 0.78);
+  border-color: rgba(254, 243, 199, 0.35);
+  color: var(--foam);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
