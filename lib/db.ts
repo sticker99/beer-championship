@@ -84,6 +84,19 @@ export const db = {
     );
     return Number(result) === 1;
   },
+  incrementWithExpiry: async (key: string, ttlSeconds: number): Promise<number> => {
+    if (isMock) {
+      const next = Number(mockStore.get(key) ?? 0) + 1;
+      mockStore.set(key, next);
+      return next;
+    }
+    // Not retried: a retry after a lost response would count the request twice.
+    const tx = realDb!.multi();
+    tx.incr(key);
+    tx.expire(key, ttlSeconds);
+    const [count] = await tx.exec();
+    return Number(count);
+  },
   sadd: async (key: string, member: string) => {
     if (isMock) {
       mockSet(key).add(member);

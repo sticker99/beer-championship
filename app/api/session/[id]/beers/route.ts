@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { activeBeers, isNewBeerId, normalizeBeers, parseBeerList, type Beer, type SessionData } from '@/lib/beers';
+import { deletePhoto, isOwnPhotoUrl } from '@/lib/photos';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -50,6 +51,12 @@ export async function PUT(request: Request, { params }: Params) {
 
     // A beer is never deleted outright: one left out of the request is kept as
     // removed, so the scores already given to it can be restored.
+    // Unchanged photos are accepted as stored; new ones must be from this app.
+    const storedPhotos = new Set(existing.map(b => b.photoUrl));
+    if (incoming.some(b => b.photoUrl && !storedPhotos.has(b.photoUrl) && !isOwnPhotoUrl(b.photoUrl))) {
+      return NextResponse.json({ error: 'Invalid beer photo' }, { status: 400 });
+    }
+
     const incomingIds = new Set(incoming.map(b => b.id));
     const missing: Beer[] = existing.filter(b => !incomingIds.has(b.id)).map(b => ({ ...b, removed: true }));
     const nextBeers = [...incoming, ...missing];
@@ -65,6 +72,12 @@ export async function PUT(request: Request, { params }: Params) {
         { status: 409 }
       );
     }
+
+    // Delete photos that were replaced or cleared. Removed beers keep theirs so
+    // they can be restored. A failed delete only leaves an unused file behind.
+    const keptPhotos = new Set(nextBeers.map(b => b.photoUrl));
+    const unused = existing.flatMap(b => (b.photoUrl && !keptPhotos.has(b.photoUrl) ? [b.photoUrl] : []));
+    await Promise.all(unused.map(url => deletePhoto(url).catch(error => console.error('[beers] photo delete failed', error))));
 
     return NextResponse.json(next);
   } catch (error) {

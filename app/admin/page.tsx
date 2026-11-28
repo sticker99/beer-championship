@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import BeerLineupEditor, { emptyBeer, type BeerInput } from '@/components/BeerLineupEditor';
 import { saveHostKey } from '@/lib/hostKey';
+import { uploadPendingPhotos } from '@/lib/uploadPhotos';
 
 export default function AdminPage() {
   const router = useRouter();
   const [sessionName, setSessionName] = useState('');
   const [beers, setBeers] = useState<BeerInput[]>(() => [emptyBeer()]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -17,10 +19,13 @@ export default function AdminPage() {
       return alert("Don't forget to name all your beers! 🍺");
     setIsSubmitting(true);
     try {
+      const uploaded = await uploadPendingPhotos(beers, (beerId, photoUrl) =>
+        setBeers(list => list.map(b => (b.id === beerId ? { ...b, photoUrl, pendingPhoto: undefined } : b)))
+      );
       const res = await fetch('/api/session/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: sessionName, beers }),
+        body: JSON.stringify({ name: sessionName, beers: uploaded }),
       });
       const data = await res.json();
       if (data.sessionId) {
@@ -29,8 +34,8 @@ export default function AdminPage() {
       } else {
         alert(data.error || 'Something went wrong! Try again. 😢');
       }
-    } catch {
-      alert('Something went wrong! Try again. 😢');
+    } catch (error) {
+      alert(`${error instanceof Error ? error.message : 'Something went wrong'}. Your lineup is still here, so try again. 😢`);
     }
     setIsSubmitting(false);
   };
@@ -71,13 +76,13 @@ export default function AdminPage() {
           />
         </div>
 
-        <BeerLineupEditor beers={beers} onChange={setBeers} addPosition="start" />
+        <BeerLineupEditor beers={beers} onChange={setBeers} addPosition="start" onBusyChange={setIsProcessingPhotos} />
 
         <button
           type="submit"
           className="btn btn-primary animate-pulse"
           style={{ width: '100%', marginTop: '8px', fontSize: '1.3rem', padding: '18px' }}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isProcessingPhotos}
         >
           {isSubmitting ? '🔄 Creating...' : '🚀 Launch Tasting Session!'}
         </button>

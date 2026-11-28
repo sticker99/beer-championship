@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -19,15 +19,52 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { newBeerId, type Beer } from '@/lib/beers';
+import BeerPhoto from '@/components/BeerPhoto';
+import { MAX_BEERS, newBeerId, type Beer } from '@/lib/beers';
+import { compressImage } from '@/lib/compressImage';
+import type { PendingPhoto } from '@/lib/uploadPhotos';
 
-export type BeerInput = Omit<Beer, 'removed'>;
+export type BeerInput = Omit<Beer, 'removed'> & { pendingPhoto?: PendingPhoto };
 
 export const emptyBeer = (): BeerInput => ({ id: newBeerId(), name: '', brewery: '', type: '' });
 
 const beerEmojis = ['🍺', '🍻', '🥂', '🍷', '🥃', '🍾', '🫗', '🍹'];
 
 type EditableField = 'name' | 'brewery' | 'type';
+
+const isBlank = (beer: BeerInput) =>
+  !beer.name && !beer.brewery && !beer.type && !beer.photoUrl && !beer.pendingPhoto;
+
+// A button that opens the camera or the photo library.
+function PhotoPicker({ label, camera, multiple, className, onFiles }: {
+  label: string;
+  camera?: boolean;
+  multiple?: boolean;
+  className?: string;
+  onFiles: (files: File[]) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className={className ?? 'photo-button'} onClick={() => inputRef.current?.click()}>
+        {label}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        capture={camera ? 'environment' : undefined}
+        multiple={multiple}
+        hidden
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = ''; // allow choosing the same file again
+          if (files.length) onFiles(files);
+        }}
+      />
+    </>
+  );
+}
 
 function SortableBeerCard({
   beer,
@@ -38,6 +75,8 @@ function SortableBeerCard({
   removeBeer,
   moveBeer,
   needsConfirm,
+  setPhoto,
+  clearPhoto,
 }: {
   beer: BeerInput;
   index: number;
@@ -47,6 +86,8 @@ function SortableBeerCard({
   removeBeer: (index: number) => void;
   moveBeer: (index: number, direction: 'up' | 'down') => void;
   needsConfirm: boolean;
+  setPhoto: (beerId: string, file: File) => void;
+  clearPhoto: (beerId: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const {
@@ -57,6 +98,8 @@ function SortableBeerCard({
     transition,
     isDragging,
   } = useSortable({ id: beer.id });
+
+  const photoSrc = beer.pendingPhoto?.previewUrl ?? beer.photoUrl;
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -152,7 +195,23 @@ function SortableBeerCard({
         </div>
 
         {/* Beer info inputs */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {photoSrc && (
+            <BeerPhoto
+              src={photoSrc}
+              alt={beer.name || `Beer ${index + 1}`}
+              style={{ width: '100%', height: '160px', borderRadius: '12px', background: 'rgba(0,0,0,0.35)' }}
+            />
+          )}
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <PhotoPicker label={photoSrc ? '📷 Retake' : '📷 Take photo'} camera onFiles={([file]) => setPhoto(beer.id, file)} />
+            <PhotoPicker label="🖼️ Choose" onFiles={([file]) => setPhoto(beer.id, file)} />
+            {photoSrc && (
+              <button type="button" className="photo-button" onClick={() => clearPhoto(beer.id)}>
+                Remove photo
+              </button>
+            )}
+          </div>
           <input
             className="input-field"
             placeholder={`Beer #${index + 1} Name`}
@@ -161,20 +220,20 @@ function SortableBeerCard({
             required
             style={{ fontWeight: 700 }}
           />
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <input
               className="input-field"
               placeholder="Brewery"
               value={beer.brewery}
               onChange={(e) => updateBeer(index, 'brewery', e.target.value)}
-              style={{ flex: 1 }}
+              style={{ flex: '1 1 140px', minWidth: 0 }}
             />
             <input
               className="input-field"
               placeholder="Style (e.g. IPA)"
               value={beer.type}
               onChange={(e) => updateBeer(index, 'type', e.target.value)}
-              style={{ flex: 1 }}
+              style={{ flex: '1 1 140px', minWidth: 0 }}
             />
           </div>
           {confirming && (
@@ -221,13 +280,21 @@ export default function BeerLineupEditor({
   addPosition,
   needsConfirm = () => false,
   onRemove,
+  onBusyChange,
 }: {
   beers: BeerInput[];
-  onChange: (beers: BeerInput[]) => void;
+  // A state setter, because photos finish processing after other edits.
+  onChange: Dispatch<SetStateAction<BeerInput[]>>;
   addPosition: 'start' | 'end';
   needsConfirm?: (beer: BeerInput) => boolean;
   onRemove?: (beer: BeerInput) => void;
+  // True while photos are being processed, so saving can wait.
+  onBusyChange?: (busy: boolean) => void;
 }) {
+  const busyCount = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
@@ -242,6 +309,52 @@ export default function BeerLineupEditor({
 
   const addBeer = () => {
     onChange(addPosition === 'start' ? [emptyBeer(), ...beers] : [...beers, emptyBeer()]);
+  };
+
+  const trackBusy = (change: number) => {
+    busyCount.current += change;
+    setBusy(busyCount.current > 0);
+    onBusyChange?.(busyCount.current > 0);
+  };
+
+  // Returns the preview, or null after showing why the file couldn't be used.
+  const prepare = async (file: File): Promise<PendingPhoto | null> => {
+    try {
+      const blob = await compressImage(file);
+      return { blob, previewUrl: URL.createObjectURL(blob) };
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : 'Couldn’t use that photo.');
+      return null;
+    }
+  };
+
+  const setPhoto = async (beerId: string, file: File) => {
+    setPhotoError('');
+    trackBusy(1);
+    const pendingPhoto = await prepare(file);
+    if (pendingPhoto) onChange(list => list.map(b => (b.id === beerId ? { ...b, pendingPhoto } : b)));
+    trackBusy(-1);
+  };
+
+  const clearPhoto = (beerId: string) => {
+    onChange(list => list.map(b => (b.id === beerId ? { ...b, photoUrl: undefined, pendingPhoto: undefined } : b)));
+  };
+
+  // One new beer per photo. An untouched empty card is filled first.
+  const addBeersFromPhotos = async (files: File[]) => {
+    setPhotoError('');
+    trackBusy(1);
+    for (const file of files) {
+      const pendingPhoto = await prepare(file);
+      if (!pendingPhoto) continue;
+      const added = { ...emptyBeer(), pendingPhoto };
+      onChange(list => {
+        const blank = list.find(isBlank);
+        if (blank) return list.map(b => (b.id === blank.id ? { ...b, pendingPhoto } : b));
+        return list.length >= MAX_BEERS ? list : [...list, added];
+      });
+    }
+    trackBusy(-1);
   };
 
   const updateBeer = (index: number, field: EditableField, value: string) => {
@@ -293,6 +406,13 @@ export default function BeerLineupEditor({
         </button>
       </div>
 
+      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '12px' }}>
+        <PhotoPicker label="📷 Snap a bottle" camera className="btn btn-secondary photo-add" onFiles={addBeersFromPhotos} />
+        <PhotoPicker label="🖼️ Add from photos" multiple className="btn btn-secondary photo-add" onFiles={addBeersFromPhotos} />
+      </div>
+      {busy && <p role="status" style={{ textAlign: 'center', color: 'var(--amber-light)', fontSize: '0.85rem', marginBottom: '10px' }}>⏳ Preparing photo...</p>}
+      {photoError && <p role="alert" style={{ textAlign: 'center', color: '#fca5a5', fontSize: '0.85rem', marginBottom: '10px' }}>{photoError}</p>}
+
       <p style={{
         color: 'var(--text-secondary)',
         fontSize: '0.85rem',
@@ -321,6 +441,8 @@ export default function BeerLineupEditor({
                 removeBeer={removeBeer}
                 moveBeer={moveBeer}
                 needsConfirm={needsConfirm(beer)}
+                setPhoto={setPhoto}
+                clearPhoto={clearPhoto}
               />
             ))}
           </div>

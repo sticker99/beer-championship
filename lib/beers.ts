@@ -6,6 +6,7 @@ export interface Beer {
   name: string;
   brewery: string;
   type: string;
+  photoUrl?: string;
   removed?: boolean;
 }
 
@@ -81,6 +82,7 @@ export function parseBeerList(input: unknown): Beer[] | null {
       name,
       brewery: cleanText(item.brewery),
       type: cleanText(item.type),
+      ...(typeof item.photoUrl === 'string' && item.photoUrl ? { photoUrl: item.photoUrl } : {}),
       ...(item.removed === true ? { removed: true } : {}),
     });
   }

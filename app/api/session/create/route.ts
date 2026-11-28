@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { newBeerId, parseBeerList, type SessionData } from '@/lib/beers';
+import { isOwnPhotoUrl } from '@/lib/photos';
 
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const makeCode = () =>
@@ -14,6 +15,9 @@ export async function POST(request: Request) {
     const parsed = Array.isArray(beers)
       ? parseBeerList(beers.map(beer => ({ ...beer, id: newBeerId(), removed: false })))
       : null;
+    if (parsed?.some(beer => beer.photoUrl && !isOwnPhotoUrl(beer.photoUrl))) {
+      return NextResponse.json({ error: 'Invalid beer photo' }, { status: 400 });
+    }
     if (typeof name !== 'string' || !name.trim() || !parsed) {
       return NextResponse.json({ error: 'A session needs a name and at least one named beer' }, { status: 400 });
     }

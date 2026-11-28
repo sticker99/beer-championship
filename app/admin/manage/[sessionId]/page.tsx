@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type SetStateAction } from 'react';
 import BeerLineupEditor, { type BeerInput } from '@/components/BeerLineupEditor';
 import { activeBeers, type Beer, type SessionData } from '@/lib/beers';
 import { hostLink, loadHostKey, saveHostKey } from '@/lib/hostKey';
+import { uploadPendingPhotos } from '@/lib/uploadPhotos';
 
 type Status = 'loading' | 'ready' | 'no-access' | 'not-found' | 'error';
 
@@ -23,6 +24,7 @@ export default function ManageBeersPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; isError: boolean; canReload?: boolean } | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
 
   const applySession = (session: SessionData) => {
     setSessionName(session.name);
@@ -70,14 +72,18 @@ export default function ManageBeersPage() {
     return () => clearTimeout(t);
   }, [load]);
 
-  const editLineup = (beers: BeerInput[]) => {
+  const editLineup = (beers: SetStateAction<BeerInput[]>) => {
     setLineup(beers);
     setIsDirty(true);
     setMessage(null);
   };
 
   const handleRemove = (beer: BeerInput) => {
-    if (savedIds.includes(beer.id)) setRemoved(prev => [...prev, { ...beer, removed: true }]);
+    if (!savedIds.includes(beer.id)) return;
+    // An unsaved retake is discarded; the beer keeps its saved photo.
+    const saved: BeerInput = { ...beer };
+    delete saved.pendingPhoto;
+    setRemoved(prev => [...prev, { ...saved, removed: true }]);
   };
 
   const restore = (beer: Beer) => {
@@ -94,12 +100,15 @@ export default function ManageBeersPage() {
     setIsSaving(true);
     setMessage(null);
     try {
+      const uploaded = await uploadPendingPhotos(lineup, (beerId, photoUrl) =>
+        setLineup(list => list.map(b => (b.id === beerId ? { ...b, photoUrl, pendingPhoto: undefined } : b)))
+      );
       const res = await fetch(`/api/session/${sessionId}/beers`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'x-host-key': hostKey },
         body: JSON.stringify({
           version,
-          beers: [...lineup.map(beer => ({ ...beer, removed: false })), ...removed],
+          beers: [...uploaded.map(beer => ({ ...beer, removed: false })), ...removed],
         }),
       });
       const data = await res.json();
@@ -109,8 +118,9 @@ export default function ManageBeersPage() {
       } else {
         setMessage({ text: data.error || 'Could not save. Please try again.', isError: true, canReload: res.status === 409 });
       }
-    } catch {
-      setMessage({ text: 'Could not save. Check your connection and try again.', isError: true });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Check your connection';
+      setMessage({ text: `Could not save: ${reason}. Your changes are still here, so try again.`, isError: true });
     }
     setIsSaving(false);
   };
@@ -165,6 +175,7 @@ export default function ManageBeersPage() {
           addPosition="end"
           needsConfirm={beer => savedIds.includes(beer.id)}
           onRemove={handleRemove}
+          onBusyChange={setIsProcessingPhotos}
         />
 
         {removed.length > 0 && (
@@ -196,7 +207,7 @@ export default function ManageBeersPage() {
           </div>
         )}
 
-        <button type="submit" className="btn btn-primary" style={{ fontSize: '1.2rem', padding: '16px' }} disabled={isSaving || !isDirty}>
+        <button type="submit" className="btn btn-primary" style={{ fontSize: '1.2rem', padding: '16px' }} disabled={isSaving || isProcessingPhotos || !isDirty}>
           {isSaving ? '🔄 Saving...' : isDirty ? '💾 Save lineup' : 'No unsaved changes'}
         </button>
       </form>

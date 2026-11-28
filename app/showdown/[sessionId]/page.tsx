@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
+import BeerPhoto from '@/components/BeerPhoto';
 
 interface IndividualScore {
   userName: string;
@@ -13,6 +14,7 @@ interface BeerResult {
   name: string;
   brewery: string;
   type: string;
+  photoUrl?: string;
   index: number;
   ratingCount: number;
   averageScore: number;
@@ -403,6 +405,13 @@ export default function ShowdownPage() {
           <>
             <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
               <div className={`rank-badge ${getRankClass(rank)}`}>{getRankEmoji(rank)}</div>
+              {beer.photoUrl && (
+                <BeerPhoto
+                  src={beer.photoUrl}
+                  alt={`Bottle of ${beer.name}`}
+                  style={{ width: isTopCard ? '60px' : '44px', height: isTopCard ? '80px' : '58px', flexShrink: 0, borderRadius: '8px' }}
+                />
+              )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h3 style={{ 
                   fontSize: isTopCard ? '1.5rem' : '1.2rem', 
@@ -908,6 +917,13 @@ export default function ShowdownPage() {
             <div style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', marginBottom: '12px', fontFamily: 'var(--font-marker)' }}>
               The undisputed champion is...
             </div>
+            {podiumBeers[0].photoUrl && (
+              <BeerPhoto
+                src={podiumBeers[0].photoUrl}
+                alt={`Bottle of ${podiumBeers[0].name}`}
+                style={{ width: '100%', height: 'min(220px, 24vh)', marginBottom: '12px' }}
+              />
+            )}
             <h1 className="title-display neon-text" style={{ fontSize: 'clamp(2.5rem, 10vw, 5rem)', marginBottom: '12px', lineHeight: 1.1 }}>
               {podiumBeers[0].name}
             </h1>
