@@ -112,169 +112,78 @@ function SortableBeerCard({
   };
 
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className="animate-fade-in"
-    >
-      <div
-        style={{
-          display: 'flex',
-          gap: '12px',
-          alignItems: 'stretch',
-          background: isDragging ? 'rgba(245, 158, 11, 0.15)' : 'rgba(0,0,0,0.3)',
-          padding: '20px',
-          borderRadius: '16px',
-          border: isDragging
-            ? '2px solid var(--amber)'
-            : '1px solid rgba(245, 158, 11, 0.1)',
-          animationDelay: `${index * 0.05}s`,
-          transition: 'background 0.2s, border-color 0.2s',
-        }}
-      >
-        {/* Drag handle + reorder buttons */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '4px',
-            flexShrink: 0,
-            minWidth: '44px',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => moveBeer(index, 'up')}
-            disabled={index === 0}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: index === 0 ? 'rgba(254,243,199,0.15)' : 'var(--amber-light)',
-              fontSize: '0.9rem',
-              cursor: index === 0 ? 'default' : 'pointer',
-              padding: '2px 6px',
-              borderRadius: '6px',
-              transition: 'all 0.2s',
-            }}
-          >
-            ▲
-          </button>
-          <div
-            {...attributes}
-            {...listeners}
-            style={{
-              cursor: 'grab',
-              touchAction: 'none',
-              fontSize: '1.6rem',
-              padding: '4px',
-              color: 'rgba(254,243,199,0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="Drag to reorder"
-          >
-            {beerEmoji}
+    // The fade-in sits on an inner element: its animation would otherwise
+    // override the drag transform.
+    <div ref={setNodeRef} style={style}>
+      <div className={`lineup-card animate-fade-in ${isDragging ? 'lineup-card--dragging' : ''}`}>
+        <div className="lineup-card__bar">
+          <div {...attributes} {...listeners} className="lineup-card__handle" title="Drag to reorder" aria-label="Drag to reorder">
+            <span aria-hidden="true">{beerEmoji}</span>
+            <span className="lineup-card__number">Beer #{index + 1}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => moveBeer(index, 'down')}
-            disabled={index === beersLength - 1}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: index === beersLength - 1 ? 'rgba(254,243,199,0.15)' : 'var(--amber-light)',
-              fontSize: '0.9rem',
-              cursor: index === beersLength - 1 ? 'default' : 'pointer',
-              padding: '2px 6px',
-              borderRadius: '6px',
-              transition: 'all 0.2s',
-            }}
-          >
-            ▼
-          </button>
+          <button type="button" className="icon-button" aria-label="Move up" onClick={() => moveBeer(index, 'up')} disabled={index === 0}>▲</button>
+          <button type="button" className="icon-button" aria-label="Move down" onClick={() => moveBeer(index, 'down')} disabled={index === beersLength - 1}>▼</button>
+          {beersLength > 1 && (
+            <button
+              type="button"
+              className="icon-button icon-button--danger"
+              aria-label={`Remove ${beer.name || `beer ${index + 1}`}`}
+              onClick={() => (needsConfirm ? setConfirming(true) : removeBeer(index))}
+            >
+              ✕
+            </button>
+          )}
         </div>
 
-        {/* Beer info inputs */}
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {photoSrc && (
-            <BeerPhoto
-              src={photoSrc}
-              alt={beer.name || `Beer ${index + 1}`}
-              style={{ width: '100%', height: '160px', borderRadius: '12px', background: 'rgba(0,0,0,0.35)' }}
-            />
-          )}
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <PhotoPicker label={photoSrc ? '📷 Retake' : '📷 Take photo'} camera onFiles={([file]) => setPhoto(beer.id, file)} />
-            <PhotoPicker label="🖼️ Choose" onFiles={([file]) => setPhoto(beer.id, file)} />
-            {photoSrc && (
-              <button type="button" className="photo-button" onClick={() => clearPhoto(beer.id)}>
-                Remove photo
-              </button>
-            )}
+        {confirming && (
+          <div className="lineup-card__confirm">
+            <span>Remove this beer? Its scores will be hidden until you restore it.</span>
+            <button type="button" className="photo-button" onClick={() => removeBeer(index)}>Yes, remove</button>
+            <button type="button" className="photo-button" onClick={() => setConfirming(false)}>Keep it</button>
           </div>
-          {labelStatus && (
-            <p role="status" style={{ fontSize: '0.8rem', color: 'var(--amber-light)' }}>{LABEL_MESSAGES[labelStatus]}</p>
-          )}
+        )}
+
+        {photoSrc ? (
+          <BeerPhoto src={photoSrc} alt={beer.name || `Beer ${index + 1}`} variant="hero" className="beer-photo--editor">
+            <div className="beer-photo__actions">
+              <PhotoPicker label="📷 Retake" camera className="photo-button photo-button--overlay" onFiles={([file]) => setPhoto(beer.id, file)} />
+              <PhotoPicker label="🖼️ Choose" className="photo-button photo-button--overlay" onFiles={([file]) => setPhoto(beer.id, file)} />
+              <button type="button" className="photo-button photo-button--overlay" aria-label="Remove photo" onClick={() => clearPhoto(beer.id)}>🗑️</button>
+            </div>
+          </BeerPhoto>
+        ) : (
+          <div className="photo-empty">
+            <PhotoPicker label="📷 Take photo" camera onFiles={([file]) => setPhoto(beer.id, file)} />
+            <PhotoPicker label="🖼️ Choose" onFiles={([file]) => setPhoto(beer.id, file)} />
+          </div>
+        )}
+
+        {labelStatus && (
+          <p role="status" className={`label-status label-status--${labelStatus}`}>{LABEL_MESSAGES[labelStatus]}</p>
+        )}
+
+        <input
+          className="input-field"
+          placeholder={`Beer #${index + 1} Name`}
+          value={beer.name}
+          onChange={(e) => updateBeer(index, 'name', e.target.value)}
+          required
+          style={{ fontWeight: 700 }}
+        />
+        <div className="lineup-card__details">
           <input
             className="input-field"
-            placeholder={`Beer #${index + 1} Name`}
-            value={beer.name}
-            onChange={(e) => updateBeer(index, 'name', e.target.value)}
-            required
-            style={{ fontWeight: 700 }}
+            placeholder="Brewery"
+            value={beer.brewery}
+            onChange={(e) => updateBeer(index, 'brewery', e.target.value)}
           />
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <input
-              className="input-field"
-              placeholder="Brewery"
-              value={beer.brewery}
-              onChange={(e) => updateBeer(index, 'brewery', e.target.value)}
-              style={{ flex: '1 1 140px', minWidth: 0 }}
-            />
-            <input
-              className="input-field"
-              placeholder="Style (e.g. IPA)"
-              value={beer.type}
-              onChange={(e) => updateBeer(index, 'type', e.target.value)}
-              style={{ flex: '1 1 140px', minWidth: 0 }}
-            />
-          </div>
-          {confirming && (
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', fontSize: '0.85rem', color: '#fca5a5' }}>
-              <span>Remove this beer? Its scores will be hidden until you restore it.</span>
-              <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem' }} onClick={() => removeBeer(index)}>
-                Yes, remove
-              </button>
-              <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem' }} onClick={() => setConfirming(false)}>
-                Keep it
-              </button>
-            </div>
-          )}
+          <input
+            className="input-field"
+            placeholder="Style (e.g. IPA)"
+            value={beer.type}
+            onChange={(e) => updateBeer(index, 'type', e.target.value)}
+          />
         </div>
-
-        {/* Remove button */}
-        {beersLength > 1 && (
-          <button
-            type="button"
-            onClick={() => (needsConfirm ? setConfirming(true) : removeBeer(index))}
-            aria-label={`Remove ${beer.name || `beer ${index + 1}`}`}
-            className="btn"
-            style={{
-              background: 'rgba(239, 68, 68, 0.2)',
-              color: '#fca5a5',
-              padding: '12px',
-              borderRadius: '12px',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              fontSize: '1.2rem',
-              alignSelf: 'center',
-            }}
-          >
-            ✕
-          </button>
-        )}
       </div>
     </div>
   );
@@ -435,9 +344,9 @@ export default function BeerLineupEditor({
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '12px' }}>
-        <PhotoPicker label="📷 Snap a bottle" camera className="btn btn-secondary photo-add" onFiles={addBeersFromPhotos} />
-        <PhotoPicker label="🖼️ Add from photos" multiple className="btn btn-secondary photo-add" onFiles={addBeersFromPhotos} />
+      <div className="photo-toolbar">
+        <PhotoPicker label="📸 Snap a bottle" camera className="photo-tile" onFiles={addBeersFromPhotos} />
+        <PhotoPicker label="🖼️ Add from photos" multiple className="photo-tile" onFiles={addBeersFromPhotos} />
       </div>
       {busy && <p role="status" style={{ textAlign: 'center', color: 'var(--amber-light)', fontSize: '0.85rem', marginBottom: '10px' }}>⏳ Preparing photo...</p>}
       {photoError && <p role="alert" style={{ textAlign: 'center', color: '#fca5a5', fontSize: '0.85rem', marginBottom: '10px' }}>{photoError}</p>}

@@ -288,7 +288,9 @@ function TastingPageInner() {
                 style={{ padding: '14px 18px', cursor: 'pointer', border: '1px dashed rgba(245, 158, 11, 0.4)' }}
                 onClick={() => showBeer(beer.id)}
               >
-                {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt={beer.name} style={{ float: 'right', width: '56px', height: '72px', marginLeft: '10px', borderRadius: '8px' }} />}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt={beer.name} variant="thumb" />}
+                <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: '1rem', letterSpacing: '1px' }}>{beer.name}</div>
                 <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '4px 0 10px' }}>
                   ⚠️ Not rated. Tap to rate it.
@@ -301,6 +303,8 @@ function TastingPageInner() {
                 >
                   ✓ These 3s are my score
                 </button>
+                </div>
+                </div>
               </div>
             );
             const r = ratings[beer.id];
@@ -314,8 +318,13 @@ function TastingPageInner() {
                 onClick={() => showBeer(beer.id)}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt={beer.name} style={{ width: '44px', height: '58px', flexShrink: 0, borderRadius: '8px' }} />}
-                  <div style={{ fontSize: '1.6rem', flexShrink: 0 }}>{ratingEmoji(avgVal)}</div>
+                  {beer.photoUrl ? (
+                    <BeerPhoto src={beer.photoUrl} alt={beer.name} variant="thumb">
+                      <span className="beer-photo__badge" aria-hidden="true">{ratingEmoji(avgVal)}</span>
+                    </BeerPhoto>
+                  ) : (
+                    <div style={{ fontSize: '1.6rem', flexShrink: 0 }}>{ratingEmoji(avgVal)}</div>
+                  )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontFamily: 'var(--font-display)', fontSize: '1rem', letterSpacing: '1px', marginBottom: '6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {beer.name}
@@ -364,7 +373,7 @@ function TastingPageInner() {
 
         {unratedBeers.length > 0 && (
           <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '12px' }}>
-            {`⚠️ ${unratedBeers.length} of ${totalBeers} ${unratedBeers.length === 1 ? 'beer is' : 'beers are'} not rated and won’t count in your scores.`}
+            {`⚠️ ${unratedBeers.length} of ${totalBeers} beers ${unratedBeers.length === 1 ? 'is' : 'are'} not rated and won’t count in your scores.`}
           </p>
         )}
 
@@ -448,7 +457,7 @@ function TastingPageInner() {
                     {isRated ? '✓' : index + 1}
                   </div>
 
-                  {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt="" style={{ width: '36px', height: '48px', flexShrink: 0, borderRadius: '6px' }} />}
+                  {beer.photoUrl && <BeerPhoto src={beer.photoUrl} alt="" variant="thumb" className="beer-photo--small" />}
 
                   {/* Beer info */}
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -538,23 +547,21 @@ function TastingPageInner() {
 
         {/* Beer card */}
         <div className="glass-panel animate-fade-in" key={`beer-${currentBeer.id}`}>
-          <div style={{
-            background: 'rgba(0,0,0,0.3)', padding: '24px', borderRadius: '16px',
-            marginBottom: '28px', textAlign: 'center', border: '1px solid rgba(245, 158, 11, 0.15)',
-          }}>
+          <div className="beer-stage">
             {currentBeer.photoUrl ? (
-              <BeerPhoto
-                src={currentBeer.photoUrl}
-                alt={`Bottle of ${currentBeer.name}`}
-                style={{ width: '100%', height: 'min(340px, 45vh)', marginBottom: '14px', borderRadius: '12px' }}
-              />
+              <BeerPhoto src={currentBeer.photoUrl} alt={`Bottle of ${currentBeer.name}`} variant="hero">
+                <span className="beer-photo__tag">Beer #{currentBeerIndex + 1}</span>
+              </BeerPhoto>
             ) : (
-              <div style={{ fontSize: '3rem', marginBottom: '8px' }}>🍺</div>
+              <div style={{ fontSize: '3rem' }}>🍺</div>
             )}
-            <h3 className="title-display" style={{ fontSize: '1.8rem', marginBottom: '8px' }}>{currentBeer.name}</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem' }}>
-              {currentBeer.brewery}{currentBeer.type ? ` • ${currentBeer.type}` : ''}
-            </p>
+            <h3 className="title-display beer-stage__name">{currentBeer.name}</h3>
+            {(currentBeer.brewery || currentBeer.type) && (
+              <div className="beer-chips">
+                {currentBeer.brewery && <span className="beer-chip">🏭 {currentBeer.brewery}</span>}
+                {currentBeer.type && <span className="beer-chip beer-chip--style">{currentBeer.type}</span>}
+              </div>
+            )}
           </div>
 
           <RatingSlider label="Aroma" emoji="👃" field="aroma" value={currentRating.aroma} onChange={handleRatingChange} />
