@@ -782,3 +782,17 @@ input[type="range"]::-moz-range-thumb {
 .drawer-sheet-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(245, 158, 11, 0.55);
 }
+
+/* ===== LINEUP CHANGE NOTICE ===== */
+.lineup-notice {
+  display: block;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  color: var(--neon-blue);
+  font-size: 0.85rem;
+  cursor: pointer;
+}

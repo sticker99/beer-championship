@@ -11,7 +11,27 @@ const realDb = isMock ? null : new Redis({
   token: process.env.UPSTASH_REDIS_REST_TOKEN!,
 });
 
-const mockStore = new Map<string, any>();
+// Kept on globalThis so every route sees the same mock data during `next dev`.
+const globalForMock = globalThis as unknown as { beerMockStore?: Map<string, unknown> };
+const mockStore = (globalForMock.beerMockStore ??= new Map<string, unknown>());
+
+function mockSet(key: string): Set<string> {
+  if (!mockStore.has(key)) mockStore.set(key, new Set<string>());
+  return mockStore.get(key) as Set<string>;
+}
+
+// Saves a new session value only if the stored one is still at the expected
+// version. Also succeeds if the new value is already stored, so retrying after
+// a lost response doesn't look like a conflict.
+const COMPARE_AND_SET_SCRIPT = `
+local current = redis.call('GET', KEYS[1])
+if not current then return 0 end
+if current == ARGV[2] then return 1 end
+local data = cjson.decode(current)
+if tostring(data.version or 0) ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2])
+return 1
+`;
 
 // Retries a Redis call a few times with short exponential backoff, to ride
 // out transient Upstash errors (timeouts, brief rate-limit blips) instead of
@@ -36,24 +56,44 @@ export const db = {
     if (isMock) return mockStore.get(key) || null;
     return withRetry(() => realDb!.get(key));
   },
-  set: async (key: string, value: any) => {
+  set: async (key: string, value: unknown) => {
     if (isMock) {
       mockStore.set(key, value);
       return "OK";
     }
     return withRetry(() => realDb!.set(key, value));
   },
+  // Returns false, without writing, if the key already exists.
+  setIfAbsent: async (key: string, value: unknown) => {
+    if (isMock) {
+      if (mockStore.has(key)) return false;
+      mockStore.set(key, value);
+      return true;
+    }
+    return (await withRetry(() => realDb!.set(key, value, { nx: true }))) !== null;
+  },
+  setIfVersion: async (key: string, expectedVersion: number, value: { version: number }) => {
+    if (isMock) {
+      const current = mockStore.get(key) as { version?: number } | undefined;
+      if (!current || (current.version ?? 0) !== expectedVersion) return false;
+      mockStore.set(key, value);
+      return true;
+    }
+    const result = await withRetry(() =>
+      realDb!.eval(COMPARE_AND_SET_SCRIPT, [key], [String(expectedVersion), JSON.stringify(value)])
+    );
+    return Number(result) === 1;
+  },
   sadd: async (key: string, member: string) => {
     if (isMock) {
-      if (!mockStore.has(key)) mockStore.set(key, new Set());
-      mockStore.get(key).add(member);
+      mockSet(key).add(member);
       return 1;
     }
     return withRetry(() => realDb!.sadd(key, member));
   },
   smembers: async (key: string) => {
     if (isMock) {
-      const set = mockStore.get(key);
+      const set = mockStore.get(key) as Set<string> | undefined;
       return set ? Array.from(set) : [];
     }
     return withRetry(() => realDb!.smembers(key));
@@ -64,11 +104,10 @@ export const db = {
   // never lands in `participants` (making their scores invisible to
   // /results, which only aggregates over that set) because the second call
   // failed or the process died between the two writes.
-  submitRating: async (ratingKey: string, ratingValue: any, participantsKey: string, userName: string) => {
+  submitRating: async (ratingKey: string, ratingValue: unknown, participantsKey: string, userName: string) => {
     if (isMock) {
       mockStore.set(ratingKey, ratingValue);
-      if (!mockStore.has(participantsKey)) mockStore.set(participantsKey, new Set());
-      mockStore.get(participantsKey).add(userName);
+      mockSet(participantsKey).add(userName);
       return ['OK', 1];
     }
     return withRetry(() => {

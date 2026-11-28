@@ -2,12 +2,33 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useState, useSyncExternalStore, Suspense } from 'react';
+import { hostLink, loadHostKey } from '@/lib/hostKey';
+
+const subscribeToNothing = () => () => {};
 
 function SuccessContent() {
   const searchParams = useSearchParams();
   const code = searchParams.get('code');
   const [copied, setCopied] = useState(false);
+  const [hostLinkCopied, setHostLinkCopied] = useState(false);
+  const hostKey = useSyncExternalStore(
+    subscribeToNothing,
+    () => (code ? loadHostKey(code) : null),
+    () => null,
+  );
+
+  const copyHostLink = async () => {
+    if (!code || !hostKey) return;
+    const link = hostLink(window.location.origin, code, hostKey);
+    try {
+      await navigator.clipboard.writeText(link);
+      setHostLinkCopied(true);
+      setTimeout(() => setHostLinkCopied(false), 2000);
+    } catch {
+      window.prompt('Copy your private host link:', link);
+    }
+  };
 
   const copyCode = () => {
     if (code) {
@@ -95,6 +116,23 @@ function SuccessContent() {
               🏠 Back Home
             </Link>
           </div>
+
+          {hostKey && (
+            <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid rgba(245, 158, 11, 0.15)' }}>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '12px' }}>
+                Late bottle? You can change the lineup at any time from this device.
+                To manage it from another one, save your private host link. Anyone with that link can edit the beers.
+              </p>
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <Link href={`/admin/manage/${code}`} className="btn btn-secondary">
+                  🛠️ Manage beers
+                </Link>
+                <button type="button" onClick={copyHostLink} className="btn btn-secondary">
+                  {hostLinkCopied ? '✅ Host link copied' : '🔑 Copy private host link'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </main>
     </>
