@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { withinDailyLimit } from '@/lib/dailyLimit';
-import { DEFAULT_LABEL_MODEL, readLabel } from '@/lib/labelReader';
+import { DEFAULT_FALLBACK_MODEL, DEFAULT_LABEL_MODEL, readLabel } from '@/lib/labelReader';
 import { readJpegBody } from '@/lib/readImageUpload';
 
 export const maxDuration = 30;
@@ -28,7 +28,8 @@ export async function POST(request: Request) {
     const { details } = await readLabel(
       image.bytes,
       process.env.LABEL_MODEL || DEFAULT_LABEL_MODEL,
-      process.env.LABEL_FALLBACK_MODEL || undefined,
+      // Set LABEL_FALLBACK_MODEL to an empty value to turn the backup off.
+      (process.env.LABEL_FALLBACK_MODEL ?? DEFAULT_FALLBACK_MODEL) || undefined,
     );
     return NextResponse.json(details);
   } catch (error) {

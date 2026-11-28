@@ -30,8 +30,9 @@ Requires Node 22 or later (check the Node version in the Vercel project settings
 | Photos | Create a **public** Blob store and connect it to the project | `vercel env pull`, or leave unset to keep photos in memory |
 | Label reading | Uses the project's OIDC token; the team needs AI Gateway credit | `AI_GATEWAY_API_KEY` in `.env.local` |
 
-Optional: `LABEL_MODEL` (default `anthropic/claude-haiku-5.5`) and `LABEL_FALLBACK_MODEL`,
-used if the first model fails. To compare models on your own photos, see the top of
+Optional: `LABEL_MODEL` (default `google/gemini-3.8-flash`) and `LABEL_FALLBACK_MODEL`
+(default `anthropic/claude-haiku-5.5`, used if the first model fails; set it empty to turn
+the backup off). To compare models on your own photos, see the top of
 `scripts/compare-label-models.mjs`. Set a spend budget in AI Gateway.
 
 ## Learn More
