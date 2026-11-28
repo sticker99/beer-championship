@@ -22,6 +22,7 @@ import { CSS } from '@dnd-kit/utilities';
 import BeerPhoto from '@/components/BeerPhoto';
 import { MAX_BEERS, newBeerId, type Beer } from '@/lib/beers';
 import { compressImage } from '@/lib/compressImage';
+import { fetchLabelDetails, fillBlankFields, LABEL_MESSAGES, type LabelStatus } from '@/lib/labelClient';
 import type { PendingPhoto } from '@/lib/uploadPhotos';
 
 export type BeerInput = Omit<Beer, 'removed'> & { pendingPhoto?: PendingPhoto };
@@ -77,6 +78,7 @@ function SortableBeerCard({
   needsConfirm,
   setPhoto,
   clearPhoto,
+  labelStatus,
 }: {
   beer: BeerInput;
   index: number;
@@ -88,6 +90,7 @@ function SortableBeerCard({
   needsConfirm: boolean;
   setPhoto: (beerId: string, file: File) => void;
   clearPhoto: (beerId: string) => void;
+  labelStatus?: LabelStatus;
 }) {
   const [confirming, setConfirming] = useState(false);
   const {
@@ -212,6 +215,9 @@ function SortableBeerCard({
               </button>
             )}
           </div>
+          {labelStatus && (
+            <p role="status" style={{ fontSize: '0.8rem', color: 'var(--amber-light)' }}>{LABEL_MESSAGES[labelStatus]}</p>
+          )}
           <input
             className="input-field"
             placeholder={`Beer #${index + 1} Name`}
@@ -294,6 +300,8 @@ export default function BeerLineupEditor({
   const busyCount = useRef(0);
   const [busy, setBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [labelStatuses, setLabelStatuses] = useState<Record<string, LabelStatus>>({});
+  const labelQueue = useRef<Promise<void>>(Promise.resolve());
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -328,11 +336,31 @@ export default function BeerLineupEditor({
     }
   };
 
+  // Reads one label at a time, to stay within model rate limits. The host can
+  // keep editing meanwhile; only fields still empty are filled in.
+  const queueLabelRead = (beerId: string, photo: PendingPhoto) => {
+    const setStatus = (status: LabelStatus) => setLabelStatuses(prev => ({ ...prev, [beerId]: status }));
+    setStatus('reading');
+    labelQueue.current = labelQueue.current.then(async () => {
+      const { status, details } = await fetchLabelDetails(photo.blob);
+      if (details) {
+        // Skip if the photo was replaced or removed while it was being read.
+        onChange(list => list.map(b =>
+          b.id === beerId && (!b.pendingPhoto || b.pendingPhoto === photo) ? fillBlankFields(b, details) : b
+        ));
+      }
+      setStatus(status);
+    });
+  };
+
   const setPhoto = async (beerId: string, file: File) => {
     setPhotoError('');
     trackBusy(1);
     const pendingPhoto = await prepare(file);
-    if (pendingPhoto) onChange(list => list.map(b => (b.id === beerId ? { ...b, pendingPhoto } : b)));
+    if (pendingPhoto) {
+      onChange(list => list.map(b => (b.id === beerId ? { ...b, pendingPhoto } : b)));
+      queueLabelRead(beerId, pendingPhoto);
+    }
     trackBusy(-1);
   };
 
@@ -350,9 +378,10 @@ export default function BeerLineupEditor({
       const added = { ...emptyBeer(), pendingPhoto };
       onChange(list => {
         const blank = list.find(isBlank);
-        if (blank) return list.map(b => (b.id === blank.id ? { ...b, pendingPhoto } : b));
+        if (blank) return list.map(b => (b.id === blank.id ? added : b));
         return list.length >= MAX_BEERS ? list : [...list, added];
       });
+      queueLabelRead(added.id, pendingPhoto);
     }
     trackBusy(-1);
   };
@@ -443,6 +472,7 @@ export default function BeerLineupEditor({
                 needsConfirm={needsConfirm(beer)}
                 setPhoto={setPhoto}
                 clearPhoto={clearPhoto}
+                labelStatus={labelStatuses[beer.id]}
               />
             ))}
           </div>
