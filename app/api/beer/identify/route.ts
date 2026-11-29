@@ -16,12 +16,16 @@ const fail = (error: string, status: number, unavailable = false) =>
 
 export async function POST(request: Request) {
   try {
-    if (!isGatewayConfigured()) return fail('Label reading is not set up', 503, true);
+    if (!isGatewayConfigured()) {
+      console.error('[beer/identify] label reading not set up: AI_GATEWAY_API_KEY is missing and this is not running on Vercel');
+      return fail('Label reading is not set up', 503, true);
+    }
 
     const image = await readJpegBody(request);
     if ('error' in image) return fail(image.error, image.status);
 
     if (!(await withinDailyLimit('label-read', DAILY_READ_LIMIT))) {
+      console.warn(`[beer/identify] daily read limit of ${DAILY_READ_LIMIT} reached`);
       return fail('Daily label reading limit reached', 429, true);
     }
 
