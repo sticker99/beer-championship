@@ -16,6 +16,7 @@ export async function POST(request: Request) {
       ? parseBeerList(beers.map(beer => ({ ...beer, id: newBeerId(), removed: false })))
       : null;
     if (parsed?.some(beer => beer.photoUrl && !isOwnPhotoUrl(beer.photoUrl))) {
+      console.error('[session/create] rejected a photo URL that is not from this deployment’s photo store');
       return NextResponse.json({ error: 'Invalid beer photo' }, { status: 400 });
     }
     if (typeof name !== 'string' || !name.trim() || !parsed) {

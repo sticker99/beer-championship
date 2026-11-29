@@ -54,6 +54,7 @@ export async function PUT(request: Request, { params }: Params) {
     // Unchanged photos are accepted as stored; new ones must be from this app.
     const storedPhotos = new Set(existing.map(b => b.photoUrl));
     if (incoming.some(b => b.photoUrl && !storedPhotos.has(b.photoUrl) && !isOwnPhotoUrl(b.photoUrl))) {
+      console.error('[beers] rejected a photo URL that is not from this deployment’s photo store');
       return NextResponse.json({ error: 'Invalid beer photo' }, { status: 400 });
     }
 
